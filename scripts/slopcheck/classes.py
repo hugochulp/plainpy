@@ -24,16 +24,24 @@ def dotted(*parts: str | None) -> str:
 
 def name_of(node: ast.expr) -> str:
     """`Protocol` for `Protocol`, `typing.Protocol` and `Protocol[T]`."""
-    node = node.value if isinstance(node, ast.Subscript) else node
-    return node.attr if isinstance(node, ast.Attribute) else path_of(node)
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return path_of(node)
 
 
 def path_of(node: ast.expr) -> str:
-    """`a.b.C` for `a.b.C` and `a.b.C[T]`, and "" for anything else; a loop, as a long chain would overflow recursion."""
-    node = node.value if isinstance(node, ast.Subscript) else node
+    """`a.b.C` for `a.b.C` and `a.b.C[T]`, and "" for anything else.
+
+    A loop, as a long chain would overflow recursion."""
+    if isinstance(node, ast.Subscript):
+        node = node.value
+
     parts: list[str] = []
     while isinstance(node, ast.Attribute):
         node, parts = node.value, [node.attr, *parts]
+
     return dotted(node.id, *parts) if isinstance(node, ast.Name) else ""
 
 
@@ -46,11 +54,16 @@ def qualnames(tree: ast.Module) -> dict[ast.AST, str]:
         node, prefix = todo.pop()
         if isinstance(node, ast.ClassDef | Function):
             names[node] = prefix + node.name
-            prefix = names[node] + (".<locals>." if isinstance(node, Function) else ".")
+            separator = ".<locals>." if isinstance(node, Function) else "."
+            prefix = names[node] + separator
         elif isinstance(node, ast.Import | ast.ImportFrom):
             names[node] = prefix
-        children = (child for f in reversed(BLOCKS) for child in reversed(cast("list[ast.AST]", getattr(node, f, []))))
-        todo += [(child, prefix) for child in children]
+
+        # Pushed in reverse, so they pop in source order.
+        for field in reversed(BLOCKS):
+            children = cast("list[ast.AST]", getattr(node, field, []))
+            todo += [(child, prefix) for child in reversed(children)]
+
     return names
 
 
@@ -62,7 +75,9 @@ def class_defs(names: dict[ast.AST, str]) -> list[ast.ClassDef]:
 def module_of(path: str) -> str:
     """`pkg.a` for `pkg/a.py`, `pkg` for `pkg/__init__.py` (but `__init__` at the root)."""
     parts = Path(path).with_suffix("").parts
-    return dotted(*(parts[:-1] if parts[-1] == "__init__" and len(parts) > 1 else parts))
+    if parts[-1] == "__init__" and len(parts) > 1:
+        parts = parts[:-1]
+    return dotted(*parts)
 
 
 def imported(path: str, names: dict[ast.AST, str]) -> list[tuple[str, str]]:
@@ -72,10 +87,16 @@ def imported(path: str, names: dict[ast.AST, str]) -> list[tuple[str, str]]:
     bound: list[tuple[str, str]] = []
     for node, scope in names.items():
         if isinstance(node, ast.Import):
-            bound += [(scope + a.asname, a.name) for a in node.names if a.asname]
+            bound += [(scope + alias.asname, alias.name) for alias in node.names if alias.asname]
+
         elif isinstance(node, ast.ImportFrom):
-            source = package[: max(0, len(package) + 1 - node.level)] if node.level else ()
-            bound += [(scope + (a.asname or a.name), dotted(*source, node.module, a.name)) for a in node.names]
+            source: tuple[str, ...] = ()
+            if node.level:  # relative: each dot past the first climbs one package
+                source = package[: max(0, len(package) + 1 - node.level)]
+
+            for alias in node.names:
+                bound.append((scope + (alias.asname or alias.name), dotted(*source, node.module, alias.name)))
+
     return bound
 
 
@@ -84,10 +105,13 @@ def resolve(name: str, table: dict[str, str]) -> str | None:
     module to itself, and each import and unique module tail to what it stands for."""
     for _ in range(MAX_HOPS):
         parts = name.split(".")
-        head = next((dotted(*parts[:cut]) for cut in range(len(parts), 0, -1) if dotted(*parts[:cut]) in table), "")
+        prefixes = (dotted(*parts[:cut]) for cut in range(len(parts), 0, -1))
+        head = next((prefix for prefix in prefixes if prefix in table), "")  # the longest one the table knows
         if not head or table[head] == head:
             return head if head == name else None
+
         name = dotted(table[head], name[len(head) + 1 :])
+
     return None
 
 
@@ -107,28 +131,44 @@ def hierarchy(names: dict[str, dict[ast.AST, str]]) -> tuple[dict[ast.ClassDef, 
     followed. `names` holds each file's `qualnames`."""
     modules = {path: module_of(path) for path in names}
     classes = [(cls, modules[path], names[path][cls]) for path in names for cls in class_defs(names[path])]
-    ids = {cls: dotted(module, q) for cls, module, q in classes}
+    ids = {cls: dotted(module, qualname) for cls, module, qualname in classes}
     known = set(ids.values())
-    tails = [(dotted(*m.split(".")[cut:]), m) for m in set(modules.values()) for cut in range(1, m.count(".") + 1)]
+
+    # A module can be named by any tail of its path that no other module's path ends in.
+    tails: list[tuple[str, str]] = []
+    for module in set(modules.values()):
+        parts = module.split(".")
+        tails += [(dotted(*parts[cut:]), module) for cut in range(1, len(parts))]
     unique = Counter(tail for tail, _ in tails)
-    ambiguous = {m for m in modules.values() if unique[m]}  # another module's path also ends in its name
-    table = {tail: m for tail, m in tails if unique[tail] == 1 and tail not in modules.values()}
+    ambiguous = {module for module in modules.values() if unique[module]}  # another path ends in its name
+    table = {tail: module for tail, module in tails if unique[tail] == 1 and tail not in modules.values()}
+
+    # Imports, except a name imported from two places; then modules and classes, which win over a re-export.
     bindings = [(dotted(modules[path], k), v) for path in names for k, v in imported(path, names[path])]
     bound = Counter(k for k, _ in set(bindings))
-    table |= {k: v for k, v in bindings if bound[k] == 1}  # a name imported from two places stays unresolved
-    table |= {name: name for name in [*modules.values(), *known]}  # a module wins over a name re-exported as it
+    table |= {k: v for k, v in bindings if bound[k] == 1}
+    table |= {name: name for name in [*modules.values(), *known]}
+
     parents: defaultdict[str, set[str]] = defaultdict(set)
-    for cls, module, q in classes:
+    for cls, module, qualname in classes:
         parents[cls.name].add(ids[cls])  # an unfollowed base's short name stands for every class of that name
-        enclosing = q.split(".")[:-1]  # Python looks in its own scope, enclosing functions, the module
-        cuts = [c for c in range(len(enclosing), -1, -1) if c in (0, len(enclosing)) or enclosing[c - 1] == "<locals>"]
-        others = tuple(f"{m}." for m in ambiguous - {module})
+
+        # Python looks for a base in the class's own scope, then in each enclosing function, then the module.
+        enclosing = qualname.split(".")[:-1]
+        depth = len(enclosing)
+        cuts = [cut for cut in range(depth, -1, -1) if cut in (0, depth) or enclosing[cut - 1] == "<locals>"]
+        others = tuple(f"{other}." for other in ambiguous - {module})
+
         for base in cls.bases:
             name = path_of(base)
             candidates: list[str] = []
             if name:  # "" for `make()`, which has nothing to follow and would name the module itself
-                candidates = [dotted(module, *enclosing[:c], name) for c in cuts] + [name]
+                candidates = [dotted(module, *enclosing[:cut], name) for cut in cuts] + [name]
 
             found = [r for n in candidates if (r := resolve(n, table)) in known and not r.startswith(others)]
-            parents[ids[cls]].add(next((r for r in found if r != ids[cls]), name_of(base)))  # never the class itself
-    return ids, {class_id: ancestors(class_id, parents) - {"", "object", class_id} for class_id in ids.values()}
+            parent = next((r for r in found if r != ids[cls]), name_of(base))  # never the class itself
+            parents[ids[cls]].add(parent)
+
+    # A short name stands for every class of that name, this one included: never its own ancestor.
+    ancestry = {class_id: ancestors(class_id, parents) - {"", "object", class_id} for class_id in ids.values()}
+    return ids, ancestry
