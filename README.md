@@ -169,7 +169,7 @@ uvx --python 3.13 --with pytest pytest -q
 ```
 
 ```bash
-uvx ruff@0.17.5 check scripts tests evals && uvx ruff@0.17.5 format --check scripts tests evals
+uvx ruff@0.17.5 check scripts tests evals dev && uvx ruff@0.17.5 format --check scripts tests evals dev
 ```
 
 ## License
