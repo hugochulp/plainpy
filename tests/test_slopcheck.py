@@ -261,6 +261,14 @@ def test_a_base_that_cannot_be_followed_keeps_only_its_short_name(base: str, exp
     assert sorted(above["pkg.a.C"]) == expected
 
 
+def test_classes_are_named_in_source_order() -> None:
+    source = (
+        "if X:\n    class A: pass\nelse:\n    class B: pass\n"
+        "try:\n    pass\nexcept E:\n    class C: pass\nfinally:\n    class D: pass\n"
+    )
+    assert list(qualnames(ast.parse(source)).values()) == ["A", "B", "C", "D"]
+
+
 def test_exception_budget_counts_only_new_exception_classes() -> None:
     errors = "".join(f"class E{n}(ValueError):\n    pass\n\n\n" for n in range(4))
     base = project_findings({"m.py": "class E0(ValueError):\n    pass\n"})

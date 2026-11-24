@@ -15,7 +15,7 @@ from typing import cast
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 MAX_HOPS = 20  # re-exports never chain this far; it also ends import cycles
-BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")  # the fields that hold statements
+BLOCKS = ("body", "handlers", "orelse", "finalbody", "cases")  # the fields that hold statements, in source order
 
 
 def dotted(*parts: str | None) -> str:
