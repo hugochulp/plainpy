@@ -124,7 +124,11 @@ def hierarchy(names: dict[str, dict[ast.AST, str]]) -> tuple[dict[ast.ClassDef, 
         cuts = [c for c in range(len(enclosing), -1, -1) if c in (0, len(enclosing)) or enclosing[c - 1] == "<locals>"]
         others = tuple(f"{m}." for m in ambiguous - {module})
         for base in cls.bases:
-            candidates = [dotted(module, *enclosing[:c], name := path_of(base)) for c in cuts] + [name]
+            name = path_of(base)
+            candidates: list[str] = []
+            if name:  # "" for `make()`, which has nothing to follow and would name the module itself
+                candidates = [dotted(module, *enclosing[:c], name) for c in cuts] + [name]
+
             found = [r for n in candidates if (r := resolve(n, table)) in known and not r.startswith(others)]
             parents[ids[cls]].add(next((r for r in found if r != ids[cls]), name_of(base)))  # never the class itself
-    return ids, {class_id: ancestors(class_id, parents) - {"", "object"} for class_id in ids.values()}
+    return ids, {class_id: ancestors(class_id, parents) - {"", "object", class_id} for class_id in ids.values()}

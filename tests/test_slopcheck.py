@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
 from _common import Settings
 from _findings import finding_lines, new_findings
+from slopcheck.classes import hierarchy, qualnames
 from slopcheck.edit_rules import file_findings
 from slopcheck.finish_rules import class_budget, project_findings
 
@@ -243,6 +245,20 @@ def test_protocols_do_not_require_what_object_provides() -> None:
 
 def test_a_long_dotted_base_does_not_crash() -> None:
     assert flagged("SLP001", f"class X({'.'.join(f'a{n}' for n in range(400))}):\n    pass\n") == []
+
+
+@pytest.mark.parametrize(
+    ("base", "expected"),
+    [
+        ("ext.C", ["C"]),  # by short name, which stands for every class named `C` but never this one
+        ("make()", []),  # nothing to follow, so not the module `pkg.a`, which is also the id of class `a`
+        ("make().C", ["C"]),
+    ],
+)
+def test_a_base_that_cannot_be_followed_keeps_only_its_short_name(base: str, expected: list[str]) -> None:
+    sources = {"pkg/__init__.py": "class a:\n    pass\n", "pkg/a.py": f"import ext\n\n\nclass C({base}):\n    pass\n"}
+    _, above = hierarchy({path: qualnames(ast.parse(source)) for path, source in sources.items()})
+    assert sorted(above["pkg.a.C"]) == expected
 
 
 def test_exception_budget_counts_only_new_exception_classes() -> None:
