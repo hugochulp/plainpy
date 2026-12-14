@@ -261,6 +261,34 @@ def test_a_base_that_cannot_be_followed_keeps_only_its_short_name(base: str, exp
     assert sorted(above["pkg.a.C"]) == expected
 
 
+def test_a_name_both_imported_and_defined_keeps_its_short_name() -> None:
+    """Before `class A`, `A` is the imported `pkg.A`; after it, this module's. Other modules see the last one."""
+    sources = {
+        "pkg/__init__.py": "class A:\n    pass\n",
+        "pkg/c.py": "from pkg import A\n\n\nclass B(A):\n    pass\n\n\nclass A:\n    pass\n",
+        "pkg/d.py": "from pkg.c import A\n\n\nclass D(A):\n    pass\n",
+    }
+    _, above = hierarchy({path: qualnames(ast.parse(source)) for path, source in sources.items()})
+    assert sorted(above["pkg.c.B"]) == ["A", "pkg.A", "pkg.c.A"]  # every class named `A` but `B` itself
+    assert sorted(above["pkg.d.D"]) == ["pkg.c.A"]
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        # imported from two places, so not followed
+        {"pkg/b.py": "from pkg import A as A0\n", "pkg/c.py": "from pkg import A as A0\nfrom pkg.b import A0\n"},
+        # imported and defined in one scope, so not followed
+        {"pkg/c.py": "from pkg import A as A0\n\n\nclass X(A0):\n    pass\n\n\nclass A0:\n    pass\n"},
+    ],
+)
+def test_an_alias_that_cannot_be_followed_keeps_the_name_it_was_imported_by(sources: dict[str, str]) -> None:
+    sources = {"pkg/__init__.py": "class A:\n    pass\n", **sources}
+    sources["pkg/c.py"] += "\n\nclass B(A0):\n    pass\n"
+    _, above = hierarchy({path: qualnames(ast.parse(source)) for path, source in sources.items()})
+    assert "pkg.A" in above["pkg.c.B"]
+
+
 def test_classes_are_named_in_source_order() -> None:
     source = (
         "if X:\n    class A: pass\nelse:\n    class B: pass\n"
