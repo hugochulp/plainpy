@@ -51,6 +51,7 @@ from _findings import (
     run_tool,
     scope_of,
     scope_spans,
+    source_lines,
 )
 from slopcheck.edit_rules import file_findings
 
@@ -166,7 +167,7 @@ def ruff_findings(run: Run, source: str, *, per_edit: bool) -> list[Finding]:
     result = run_tool(args, run.project, stdin=source, timeout=TOOL_TIMEOUT)
     if result.returncode not in {0, 1}:
         raise ToolError(f"ruff failed: {result.stderr.strip()[:500]}")
-    spans, lines = scope_spans(source), source.splitlines()
+    spans, lines = scope_spans(source), source_lines(source)
     ignored = (
         own_selected(run.real_path.parent)
         + (IGNORED_PER_EDIT if per_edit else ())

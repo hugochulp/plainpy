@@ -58,7 +58,17 @@ from _common import (
     tool_command,
     write_json,
 )
-from _findings import Finding, ToolError, finding_lines, hint_lines, is_test_file, located, new_findings, run_tool
+from _findings import (
+    Finding,
+    ToolError,
+    finding_lines,
+    hint_lines,
+    is_test_file,
+    located,
+    new_findings,
+    run_tool,
+    source_lines,
+)
 from check_file import Run, base_source, findings_since_base
 from guard_edit import FILE_WIDE, SUPPRESSION_HELP, added_suppressions, suppression_problem
 from slopcheck import finish_rules
@@ -378,7 +388,7 @@ def suppressions(change: Change) -> tuple[list[Finding], list[Finding]]:
         run = run_for(change, name)
         after = run.path.read_text(errors="replace")
         for comment in added_suppressions(base_source(run) or "", after):
-            line = next((n for n, text in enumerate(after.splitlines(), 1) if comment in text), 0)
+            line = next((n for n, text in enumerate(source_lines(after), 1) if comment in text), 0)
             problem = suppression_problem(comment)
             reason = "file-wide, never allowed" if FILE_WIDE.search(comment) else "needs a rule code and a reason"
             message = f"`{comment.strip()}` {reason if problem else ''}".strip()
