@@ -19,7 +19,8 @@ def statements(source: str) -> Counter[str]:
     """Each statement's syntax tree without the statements nested in it, so a change to an `if` block's body
     counts once, in the body. An `except` or `case` clause counts as a statement of its own."""
     try:
-        tree = ast.parse(source)
+        # a UTF-8 byte-order mark is valid at the start of a file, but ast.parse refuses it in a string
+        tree = ast.parse(source.removeprefix("\ufeff"))
     except (SyntaxError, ValueError):  # not valid Python: one statement per non-blank line
         return Counter(line.strip() for line in source.splitlines() if line.strip())
 
