@@ -191,6 +191,13 @@ def test_unrelated_pyproject_and_file_edits_pass(pyproject: Path, tmp_path: Path
         "ls;\n\nuv add rich",
         "cat > ruff.toml <<'EOF'\n[lint]\nignore = ['C901']\nEOF",
         "uv add requests 2>&1 | tail -3",
+        "sudo cp other.toml ruff.toml",
+        "env A=1 timeout 10 sed --in-place s/10/30/ pyproject.toml",
+        "sed -Ei 's/10/30/' ruff.toml",
+        "bash -c 'uv add requests'",
+        "sh -lc \"echo 'ignore = []' > ruff.toml\"",
+        "uv add git+https://github.com/psf/requests",
+        "poetry add ../shared-lib",
     ],
 )
 def test_shell_dependency_and_config_changes_ask_the_user(command: str) -> None:
@@ -212,6 +219,9 @@ def test_shell_dependency_and_config_changes_ask_the_user(command: str) -> None:
         "echo 'see >> ruff.toml in the docs'",
         "uv add --dev pytest\nuv add --dev ruff",
         "git commit -m 'Raise limit\n\nuv add requests is not run here'",
+        "cp ruff.toml ruff.toml.bak",
+        "bash -c 'uv add --dev pytest'",
+        "pip install .",
     ],
 )
 def test_ordinary_shell_commands_pass(command: str) -> None:
