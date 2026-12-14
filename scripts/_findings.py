@@ -122,9 +122,15 @@ def scope_of(line: int, spans: list[tuple[int, int, str]]) -> str:
     return max(enclosing)[2] if enclosing else "<module>"
 
 
+def source_lines(source: str) -> list[str]:
+    """The lines as Python and the tools number them, at \\n, \\r\\n and \\r: str.splitlines also breaks at
+    form feeds, U+2028 and other characters, so every line after one would get the wrong number."""
+    return source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
 def located(source: str, line: int) -> tuple[str, str]:
     """(enclosing function or class, stripped line text) for a 1-based line."""
-    lines = source.splitlines()
+    lines = source_lines(source)
     text = lines[line - 1].strip() if 0 < line <= len(lines) else ""
     return scope_of(line, scope_spans(source)), text
 

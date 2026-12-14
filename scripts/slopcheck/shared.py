@@ -9,7 +9,7 @@ import tokenize
 import warnings
 from dataclasses import replace
 
-from _findings import Finding
+from _findings import Finding, source_lines
 
 from .classes import Function, name_of
 
@@ -31,7 +31,7 @@ def comments_by_line(source: str) -> dict[int, str]:
         tokens = tokenize.generate_tokens(io.StringIO(source).readline)
         return {token.start[0]: token.string for token in tokens if token.type == tokenize.COMMENT}
     except (tokenize.TokenError, SyntaxError):
-        return {n: line[line.index("#") :] for n, line in enumerate(source.splitlines(), 1) if "#" in line}
+        return {n: line[line.index("#") :] for n, line in enumerate(source_lines(source), 1) if "#" in line}
 
 
 def placed(path: str, source: str, names: dict[ast.AST, str], found: list[Finding]) -> list[Finding]:
