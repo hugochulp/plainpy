@@ -63,6 +63,8 @@ def pyproject(tmp_path: Path) -> Path:
         "# type: ignore[arg-type]",
         "# pyright: ignore",
         "# pragma: no cover",
+        "# pragma no cover",
+        "# ruff: ignore[E501]",
         "# pylint: disable=too-many-branches",
         "# noqa -- this one has a reason but no rule code",
         "# noqa: E501 -- too short",
@@ -81,9 +83,13 @@ def test_unexplained_suppressions_are_denied(module: Path, comment: str) -> None
         "# ruff: noqa: E501 -- whole file is generated code",
         "# mypy: ignore-errors",
         "# pylint: skip-file",
+        "# ruff: disable[E501] -- the table below is generated",
+        "# pyright: standard -- the generated code needs it",
+        "# pyright: reportAny=false -- the generated code needs it",
+        "# pylint: disable=all -- the generated code needs it",
     ],
 )
-def test_file_wide_suppressions_are_always_denied(module: Path, comment: str) -> None:
+def test_wide_suppressions_are_always_denied(module: Path, comment: str) -> None:
     assert edit(module, "def parse", f"{comment}\ndef parse") == "deny"
 
 
@@ -92,6 +98,8 @@ def test_file_wide_suppressions_are_always_denied(module: Path, comment: str) ->
     [
         "# noqa: C901 -- parser mirrors the spec grammar",
         "# type: ignore[no-untyped-call] -- vendor SDK ships without stubs",
+        "# ruff: ignore[E501] -- the URL can't be split",
+        "# pyright: ignore[reportAny] -- the JSON is checked below",
         "# pragma: no cover -- only reachable on Windows hosts",
         "# slopcheck: allow SLP004 -- old name kept for callers",
     ],

@@ -390,7 +390,7 @@ def suppressions(change: Change) -> tuple[list[Finding], list[Finding]]:
         for comment in added_suppressions(base_source(run) or "", after):
             line = next((n for n, text in enumerate(source_lines(after), 1) if comment in text), 0)
             problem = suppression_problem(comment)
-            reason = "file-wide, never allowed" if FILE_WIDE.search(comment) else "needs a rule code and a reason"
+            reason = "never allowed" if FILE_WIDE.search(comment) else "needs a rule code and a reason"
             message = f"`{comment.strip()}` {reason if problem else ''}".strip()
             (bad if problem else reasoned).append(
                 Finding("suppression", line, message, "", comment, file=run.shown_path)

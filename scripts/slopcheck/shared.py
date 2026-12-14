@@ -28,7 +28,8 @@ def parse(source: str) -> ast.Module | None:
 def comments_by_line(source: str) -> dict[int, str]:
     """Real comments only, so a suppression inside a string literal doesn't count."""
     try:
-        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        # newline="" ends lines at \r too, as Python does; otherwise a file of lone \r is all one row.
+        tokens = tokenize.generate_tokens(io.StringIO(source, newline="").readline)
         return {token.start[0]: token.string for token in tokens if token.type == tokenize.COMMENT}
     except (tokenize.TokenError, SyntaxError):
         return {n: line[line.index("#") :] for n, line in enumerate(source_lines(source), 1) if "#" in line}

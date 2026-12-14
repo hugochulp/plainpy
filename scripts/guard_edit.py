@@ -6,7 +6,7 @@
 
 - New suppression comments in Python files are denied unless they name the
   exact rule and give a reason: `# noqa: C901 -- parser mirrors the spec grammar`.
-  File-wide suppressions are always denied.
+  Suppressions for a whole file, a range of lines or every rule are always denied.
 - Edits to lint/type-checker config, and new runtime dependencies, are put to
   the user as a permission prompt.
 
@@ -25,12 +25,21 @@ from typing import Any
 from _common import CONFIG_FILES, PYTHON_SUFFIXES, dependencies_allowed, pre_tool_decision, read_hook_input
 from slopcheck.shared import ALLOW_CODES, comments_by_line
 
+# Comments that silence a whole file, a range of lines or every rule.
 FILE_WIDE = re.compile(
-    r"#\s*(ruff:\s*noqa|flake8:\s*noqa|mypy:\s*ignore-errors|pylint:\s*skip-file|pyright:\s*basic)", re.IGNORECASE
+    r"""
+    \#\s*(
+        ruff:\s*noqa | flake8:\s*noqa | mypy:\s*ignore-errors | pylint:\s*skip-file
+      | ruff:\s*disable\b                              # lasts until a `ruff: enable`
+      | pyright:\s*(?!ignore\b|strict\b)\w             # a lower checking mode, or a rule turned off
+      | pylint:\s*disable(-next)?\s*=[\w\s,-]*\ball\b  # pylint reads every word after `=`, a reason's too
+    )
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
 LINE_LEVEL = re.compile(
-    r"#\s*(?P<kind>noqa|type:\s*ignore|pyright:\s*ignore|pyrefly:\s*ignore|ty:\s*ignore"
-    r"|pylint:\s*disable|pragma:\s*no\s*cover|slopcheck:\s*allow)"
+    r"#\s*(?P<kind>noqa|ruff:\s*ignore|type:\s*ignore|pyright:\s*ignore|pyrefly:\s*ignore|ty:\s*ignore"
+    r"|pylint:\s*disable|pragma[:\s]?\s*no\s*cover|slopcheck:\s*allow)"  # the pragma as coverage.py reads it
     rf"(?P<codes>:\s*[\w-]+(?:\s*,\s*[\w-]+)*|\[[^\]]+\]|=[\w,-]+|\s+{ALLOW_CODES})?",
     re.IGNORECASE,
 )
@@ -64,7 +73,7 @@ def after_edit(tool_input: dict[str, Any], before: str) -> str | None:
 
 def suppression_problem(comment: str) -> str | None:
     if FILE_WIDE.search(comment):
-        return f"File-wide suppression `{comment.strip()}` is never allowed. Fix the code instead."
+        return f"`{comment.strip()}` silences more than one line or rule, so it is never allowed. Fix the code instead."
     found = list(LINE_LEVEL.finditer(comment))
     if not found:
         return None
