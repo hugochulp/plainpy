@@ -165,7 +165,7 @@ plainpy only skips in tests or `__init__.py` still run there. The plugin adds it
 ## Develop
 
 ```bash
-uvx --python 3.13 --with pytest pytest -q
+uvx --python 3.13 --with pytest --with hypothesis pytest -q
 ```
 
 ```bash

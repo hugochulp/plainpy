@@ -5,3 +5,4 @@ __pycache__/
 complexipy-results.json
 .complexipy_cache/
 evals/.cache/
+.hypothesis/
