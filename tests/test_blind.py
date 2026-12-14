@@ -15,7 +15,8 @@ from hypothesis import strategies as st
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCES = [*REPO.glob("scripts/**/*.py"), *REPO.glob("evals/*.py"), *REPO.glob("evals/review/*.py")]
-CORPUS = [path.read_text() for path in sorted(SOURCES)]  # this repo's own code, never the downloaded problems
+# This repo's own code, never the downloaded problems.
+CORPUS = [path.read_text(encoding="utf-8") for path in sorted(SOURCES)]
 MARKERS = [
     "# noqa",
     "# noqa: E501",
@@ -68,6 +69,7 @@ PROPERTIES = settings(deadline=None)
         ('q = """\nselect 1\n"""  # noqa: E501\n', 'q = """\nselect 1\n"""\n'),
         ("x = 1  # noqa", "x = 1\n"),  # no newline at the end of the file
         ('msg = f"see # noqa {x}"  # noqa: E501\n', 'msg = f"see # noqa {x}"\n'),
+        ("x = 1  # noqa\ry = 2\r", "x = 1\ny = 2\r"),  # a lone \r ends a line of Python too
     ],
 )
 def test_suppressions_are_cut(source: str, expected: str) -> None:
@@ -97,7 +99,7 @@ def with_comments(draw: st.DrawFn) -> str:
     """One of this repo's files, or none, then a few tricky statements, with comments, suppressions among them,
     put at the end of some lines. Some land inside strings, where they are only text and must stay.
 
-    The layout varies too: tabs for indentation, and CRLF line endings, which this repo's code never uses."""
+    The layout varies too: tabs for indentation, and CRLF or lone CR line endings, which this repo never uses."""
     base = draw(st.one_of(st.just(""), st.sampled_from(CORPUS)))
     tricky = draw(st.lists(TRICKY, min_size=1, max_size=4))
     lines = (base + "".join(tricky)).splitlines(keepends=True)
@@ -109,8 +111,7 @@ def with_comments(draw: st.DrawFn) -> str:
     if draw(st.booleans()):
         source = INDENT.sub(lambda indent: indent[0].replace("    ", "\t"), source)
 
-    if draw(st.booleans()):
-        source = source.replace("\n", "\r\n")
+    source = source.replace("\n", draw(st.sampled_from(["\n", "\r\n", "\r"])))
 
     try:
         ast.parse(source)
@@ -121,7 +122,7 @@ def with_comments(draw: st.DrawFn) -> str:
 
 
 def tokens(source: str) -> list[tokenize.TokenInfo]:
-    return list(tokenize.generate_tokens(io.StringIO(source).readline))
+    return list(tokenize.generate_tokens(io.StringIO(source, newline="").readline))  # as Python splits lines
 
 
 def code_tokens(source: str) -> list[str]:

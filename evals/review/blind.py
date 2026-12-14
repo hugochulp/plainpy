@@ -28,9 +28,9 @@ SUPPRESSION = re.compile(rf"\s*{LINE_LEVEL.pattern}.*$", re.IGNORECASE)
 
 def strip_suppressions(source: str) -> str:
     """Cut each comment from its first suppression marker on; strings that only look like one are left alone."""
-    # Split the lines as tokenize reads them: splitlines also breaks at \f, \x85 and U+2028.
-    lines = io.StringIO(source).readlines()
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+    # Split lines as tokenize does, at \n, \r\n and \r only: splitlines also breaks at \f and U+2028.
+    lines = io.StringIO(source, newline="").readlines()
+    for token in tokenize.generate_tokens(io.StringIO(source, newline="").readline):
         if token.type == tokenize.COMMENT and (found := SUPPRESSION.search(token.string)):
             row, col = token.start[0] - 1, token.start[1]
             kept = token.string[: found.start()].rstrip()
