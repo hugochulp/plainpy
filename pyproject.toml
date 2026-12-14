@@ -2,7 +2,7 @@
 # The repo dogfoods the same Ruff rules plainpy enforces.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "evals/review"]
 
 [tool.ruff]
 line-length = 120
@@ -34,5 +34,5 @@ max-statements = 40
 
 [tool.basedpyright]
 # Hook scripts run as standalone scripts and import their siblings (`from _common import ...`).
-extraPaths = ["scripts"]
+extraPaths = ["scripts", "evals/review"]
 exclude = ["tests/slopcheck"]
