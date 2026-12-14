@@ -100,17 +100,27 @@ def imported(path: str, names: dict[ast.AST, str]) -> list[tuple[str, str]]:
     return bound
 
 
+def follow(name: str, table: dict[str, str]) -> str:
+    """`name` with the longest dotted prefix `table` knows replaced by what it stands for: `src.pkg.b.B` for `pkg.b.B`
+    when `table` maps the module tail `pkg.b` to `src.pkg.b`."""
+    parts = name.split(".")
+    prefixes = (dotted(*parts[:cut]) for cut in range(len(parts), 0, -1))
+    head = next((prefix for prefix in prefixes if prefix in table), "")
+    if not head:
+        return name
+
+    return dotted(table[head], name[len(head) + 1 :])
+
+
 def resolve(name: str, table: dict[str, str]) -> str | None:
     """The id of the project class a full dotted name names. `table` maps each class id and
     module to itself, and each import and unique module tail to what it stands for."""
     for _ in range(MAX_HOPS):
-        parts = name.split(".")
-        prefixes = (dotted(*parts[:cut]) for cut in range(len(parts), 0, -1))
-        head = next((prefix for prefix in prefixes if prefix in table), "")  # the longest one the table knows
-        if not head or table[head] == head:
-            return head if head == name else None
+        followed = follow(name, table)
+        if followed == name:  # nothing left to follow
+            return name if name in table else None
 
-        name = dotted(table[head], name[len(head) + 1 :])
+        name = followed
 
     return None
 
@@ -163,18 +173,19 @@ def hierarchy(names: dict[str, dict[ast.AST, str]]) -> tuple[dict[ast.ClassDef, 
         tails += [(dotted(*parts[cut:]), module) for cut in range(1, len(parts))]
     unique = Counter(tail for tail, _ in tails)
     ambiguous = {module for module in modules.values() if unique[module]}  # another path ends in its name
-    table = {tail: module for tail, module in tails if unique[tail] == 1 and tail not in modules.values()}
+    by_tail = {tail: module for tail, module in tails if unique[tail] == 1 and tail not in modules.values()}
+    full_modules = by_tail | {module: module for module in modules.values()}
 
     # Imports, except a name imported from two places; then modules and classes, which win over a re-export.
     bindings = [(dotted(modules[path], k), v) for path in names for k, v in imported(path, names[path])]
     bound = Counter(k for k, _ in set(bindings))
-    table |= {k: v for k, v in bindings if bound[k] == 1}
+    table = by_tail | {k: v for k, v in bindings if bound[k] == 1}
     table |= {name: name for name in [*modules.values(), *known]}
 
     # Every import, even a name imported from two places, for the short names of a base that can't be followed.
     imports: defaultdict[str, set[str]] = defaultdict(set)
     for name, meaning in bindings:
-        imports[name].add(meaning)
+        imports[name].add(follow(meaning, full_modules))  # keyed like `imports` itself, as `src.pkg.b.B`
 
     # A name both imported and defined as a class in one scope means, in that scope, one class before the class
     # statement and another after it. Statements aren't read in order, so a base looked up there isn't followed.

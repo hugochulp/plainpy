@@ -19,7 +19,20 @@ WORDS = st.lists(WORD.filter(lambda word: not is_operator(word)), min_size=1)
 OPERATORS = st.sampled_from([";", "&&", "||", "|", "&", "\n"])
 
 # Programs put in front of a command without changing what it does.
-WRAPPERS = st.sampled_from(["", "sudo ", "env ", "env A=1 ", "command ", "time ", "nice ", "timeout 10 ", "xargs "])
+WRAPPERS = st.sampled_from(
+    [
+        "",
+        "sudo ",
+        "sudo -u root ",
+        "env ",
+        "env A=1 ",
+        "command ",
+        "time ",
+        "nice -n 5 ",
+        "timeout -s KILL 10 ",
+        "xargs ",
+    ]
+)
 PATHS = st.sampled_from(["", "./", "app/", "$PWD/"])
 
 
@@ -37,7 +50,8 @@ def writes(target: str) -> st.SearchStrategy[str]:
     """Commands that change the target file: redirections, the programs that write files, in-place editors."""
     redirections = [f"echo x {operator} {target}" for operator in [">", ">>", ">|", "1>", "&>", "2>&1 >"]]
     programs = [f"cp a.toml {target}", f"mv a.toml {target}", f"mv {target} old.toml", f"rm -f {target}",
-                f"tee -a {target}", f"truncate -s 0 {target}", f"ln -sf a.toml {target}"]  # fmt: skip
+                f"tee -a {target}", f"truncate -s 0 {target}", f"ln -sf a.toml {target}",
+                f"cp -t . backup/{target}", f"cp backup/{target} .", f"ln -s backup/{target}"]  # fmt: skip
     sed = [f"{program} {flags} s/10/30/ {target}" for program in ["sed", "gsed"]
            for flags in ["-i ''", "-i", "-i.bak", "--in-place", "--in-place=.bak", "-Ei", "-E -i"]]  # fmt: skip
     perl = [f"perl {flags} s/10/30/ {target}" for flags in ["-pi -e", "-i -pe", "-i.bak -pe", "-ni -e", "-0777 -pi -e"]]
@@ -62,7 +76,8 @@ INSTALLS = st.one_of(
 def reads(source: str) -> st.SearchStrategy[str]:
     """Commands that only read the source file, copying from it included."""
     return st.sampled_from([f"cat {source}", f"sed -n 1,5p {source}", f"grep -n ruff {source}", f"cp {source} backup.toml",
-                            f"cp -p {source} /tmp/", f"ln -s {source} link.toml", f"perl -ne print {source}"])  # fmt: skip
+                            f"cp -p {source} /tmp/", f"cp a.toml {source} /tmp/", f"ln -s {source} link.toml",
+                            f"perl -ne print {source}"])  # fmt: skip
 
 
 DEV_INSTALLS = st.sampled_from(["uv add --dev ruff", "uv add ruff --dev", "uv add --group lint ruff", "poetry add -G dev ruff",

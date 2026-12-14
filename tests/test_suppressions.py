@@ -80,6 +80,8 @@ WIDE = st.sampled_from(
         "# pyright: basic",
         "# pyright: standard",
         "# pyright: reportAny=false",
+        "# pyright: reportAny=warning",
+        "# pyright: strict, reportAny=false",
         "# ruff: disable[E501]",
         "# pylint: disable=all",
     ]

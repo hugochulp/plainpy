@@ -86,6 +86,7 @@ def test_unexplained_suppressions_are_denied(module: Path, comment: str) -> None
         "# ruff: disable[E501] -- the table below is generated",
         "# pyright: standard -- the generated code needs it",
         "# pyright: reportAny=false -- the generated code needs it",
+        "# pyright: strict, reportAny=false -- the generated code needs it",
         "# pylint: disable=all -- the generated code needs it",
     ],
 )
@@ -106,6 +107,13 @@ def test_wide_suppressions_are_always_denied(module: Path, comment: str) -> None
 )
 def test_explained_suppressions_pass(module: Path, comment: str) -> None:
     assert edit(module, "return int(text)", f"return int(text)  {comment}") is None
+
+
+@pytest.mark.parametrize(
+    "comment", ["# pyright: strict", "# pyright: reportAny=true", "# pyright: strict, reportAny=error"]
+)
+def test_pyright_settings_that_check_more_pass(module: Path, comment: str) -> None:
+    assert edit(module, "def parse", f"{comment}\ndef parse") is None
 
 
 def test_suppression_text_inside_a_string_passes(module: Path) -> None:
@@ -198,6 +206,12 @@ def test_unrelated_pyproject_and_file_edits_pass(pyproject: Path, tmp_path: Path
         "sh -lc \"echo 'ignore = []' > ruff.toml\"",
         "uv add git+https://github.com/psf/requests",
         "poetry add ../shared-lib",
+        "sudo -u root cp other.toml ruff.toml",
+        "sudo -u root bash -c 'cp other.toml ruff.toml'",
+        "timeout -s KILL 10 sed -i s/10/30/ ruff.toml",
+        "cp backup/ruff.toml .",
+        "cp -t . backup/ruff.toml",
+        "ln -sf shared/ruff.toml",
     ],
 )
 def test_shell_dependency_and_config_changes_ask_the_user(command: str) -> None:
@@ -222,6 +236,8 @@ def test_shell_dependency_and_config_changes_ask_the_user(command: str) -> None:
         "cp ruff.toml ruff.toml.bak",
         "bash -c 'uv add --dev pytest'",
         "pip install .",
+        "cp notes.toml ruff.toml /tmp/",
+        "cp ruff.toml backup.toml 2>&1 | tail -3",
     ],
 )
 def test_ordinary_shell_commands_pass(command: str) -> None:

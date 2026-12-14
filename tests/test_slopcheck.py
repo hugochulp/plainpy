@@ -289,6 +289,19 @@ def test_an_alias_that_cannot_be_followed_keeps_the_name_it_was_imported_by(sour
     assert "pkg.A" in above["pkg.c.B"]
 
 
+def test_an_unfollowed_alias_keeps_its_source_through_re_exports_under_src() -> None:
+    """`X` is imported from two places, so it isn't followed; both re-export `pkg.a.A`, named in full `src.pkg.a.A`."""
+    sources = {
+        "src/pkg/__init__.py": "",
+        "src/pkg/a.py": "class A:\n    pass\n",
+        "src/pkg/b.py": "from pkg.a import A as B\n",
+        "src/pkg/d.py": "from pkg.a import A as B\n",
+        "src/pkg/c.py": "from pkg.b import B as X\nfrom pkg.d import B as X\n\n\nclass C(X):\n    pass\n",
+    }
+    _, above = hierarchy({path: qualnames(ast.parse(source)) for path, source in sources.items()})
+    assert "src.pkg.a.A" in above["src.pkg.c.C"]
+
+
 def test_classes_are_named_in_source_order() -> None:
     source = (
         "if X:\n    class A: pass\nelse:\n    class B: pass\n"

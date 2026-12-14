@@ -30,9 +30,10 @@ FILE_WIDE = re.compile(
     r"""
     \#\s*(
         ruff:\s*noqa | flake8:\s*noqa | mypy:\s*ignore-errors | pylint:\s*skip-file
-      | ruff:\s*disable\b                              # lasts until a `ruff: enable`
-      | pyright:\s*(?!ignore\b|strict\b)\w             # a lower checking mode, or a rule turned off
-      | pylint:\s*disable(-next)?\s*=[\w\s,-]*\ball\b  # pylint reads every word after `=`, a reason's too
+      | ruff:\s*disable\b                                # lasts until a `ruff: enable`
+      | pyright:\s*(\w+(\s*=\s*\w+)?\s*,\s*)*            # any settings before it, such as `strict`, then
+        ((basic|standard)\b|\w+\s*=\s*(?!true\b|error\b)\w)  # a lower checking mode, or a rule turned down
+      | pylint:\s*disable(-next)?\s*=[\w\s,-]*\ball\b    # pylint reads every word after `=`, a reason's too
     )
     """,
     re.IGNORECASE | re.VERBOSE,

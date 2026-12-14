@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from itertools import dropwhile, pairwise, takewhile
+from itertools import pairwise, takewhile
 from pathlib import Path
 
 from _common import CONFIG_FILES, dependencies_allowed, pre_tool_decision, read_hook_input
@@ -30,12 +30,24 @@ FLAGS_WITH_VALUE = {
 }  # fmt: skip
 SHELL_PROTECTED = CONFIG_FILES | {"pyproject.toml"}
 WRITERS = {"tee", "mv", "rm", "truncate"}  # write every file they name
-COPIERS = {"cp", "ln"}  # write every file they name but the first, which they only read
+COPIERS = {"cp", "ln"}  # write their destination, or a file named like each source in a destination directory
+TARGET_DIRECTORY = {"-t", "--target-directory"}
+COPIER_VALUES = TARGET_DIRECTORY | {"-S", "--suffix"}
 IN_PLACE_EDITORS = {"sed", "gsed", "perl"}
 # -i alone, after flags that take no value (-Ei, -pi, -0777 -ni), or with a backup suffix (-i.bak, --in-place=.bak)
 IN_PLACE = re.compile(r"-[0-9AaElnprsuz]*i|--in-place")
-# Programs that run the command after them, with their own options and values (env A=1, timeout 10, nice -n 5).
-WRAPPERS = {"sudo", "env", "command", "time", "nice", "timeout", "xargs", "exec", "nohup"}
+# Programs that run the command after them, and their options that take the next word as a value (sudo -u root).
+WRAPPER_VALUES = {
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U", "--user", "--group", "--chdir", "--prompt"},
+    "env": {"-u", "-C", "--unset", "--chdir"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "nice": {"-n", "--adjustment"},
+    "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args"},
+    "time": {"-f", "-o", "--format", "--output"},
+    "exec": {"-a"},
+    "command": set(),
+    "nohup": set(),
+}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 COMMAND_FLAG = re.compile(r"-[a-z]*c[a-z]*")  # -c, -lc: the next word is the command
 OPERATOR_CHARS = "();<>|&\n"
@@ -76,7 +88,21 @@ def split_commands(tokens: list[str]) -> list[list[str]]:
 
 def wraps(word: str) -> bool:
     """Whether a word in front of a command only runs it: a wrapper program, or one of its options or values."""
-    return Path(word).name in WRAPPERS or word.startswith("-") or "=" in word or word[:1].isdigit()
+    return Path(word).name in WRAPPER_VALUES or word.startswith("-") or "=" in word or word[:1].isdigit()
+
+
+def unwrapped(words: list[str]) -> list[str]:
+    """The command a simple command runs, without the wrappers in front of it (env A=1, timeout -s KILL 10)."""
+    takes_value: set[str] = set()
+    i = 0
+    while i < len(words) and wraps(words[i]):
+        takes_value = WRAPPER_VALUES.get(Path(words[i]).name, takes_value)
+        if words[i] in takes_value:
+            i += 1
+
+        i += 1
+
+    return words[i:]
 
 
 def nested_command(words: list[str]) -> str | None:
@@ -112,13 +138,55 @@ def config_name(word: str) -> str | None:
     return name if name in SHELL_PROTECTED else None
 
 
+def target_directory(args: list[str]) -> str | None:
+    """The directory of `cp -t DIR` or `--target-directory=DIR`."""
+    named = (after for flag, after in pairwise(args) if flag in TARGET_DIRECTORY)
+    joined = (arg.partition("=")[2] for arg in args if arg.startswith("--target-directory="))
+    return next(named, next(joined, None))
+
+
+def without_redirections(words: list[str]) -> list[str]:
+    """A simple command's words without its redirections (`> log`, `2>&1`), whose targets are checked on their own.
+    The only operators left in a simple command are redirections."""
+    kept: list[str] = []
+    redirected = False
+    for word in words:
+        if is_operator(word) and kept and kept[-1].isdigit():  # the 2 of 2>&1
+            kept.pop()
+
+        if not is_operator(word) and not redirected:
+            kept.append(word)
+
+        redirected = is_operator(word)
+
+    return kept
+
+
+def copied_to(args: list[str]) -> list[str]:
+    """The files cp or ln write: the destination, or a file named like each source in a destination directory.
+    A directory outside the project (`/tmp/`, `~/old`, `../other`) holds none of its config."""
+    sources = [arg for flag, arg in pairwise(["", *args]) if not arg.startswith("-") and flag not in COPIER_VALUES]
+    directory = target_directory(args)
+    if directory is None and len(sources) > 1:  # the last operand is the destination
+        *sources, directory = sources
+        if len(sources) == 1 and not directory.endswith("/") and not Path(directory).is_dir():
+            return [directory]  # a file, not a directory
+
+    if directory is None:  # `ln -s path/ruff.toml` links it into the current directory
+        directory = "."
+
+    if directory.startswith(("/", "~", "..")):
+        return []
+
+    return sources
+
+
 def written_files(words: list[str]) -> list[str]:
     """Config files a simple command writes: `sed -i`, `perl -i`, tee, mv, cp, rm, ..."""
-    program, args = Path(words[0]).name, words[1:]
+    program, args = Path(words[0]).name, without_redirections(words[1:])
     in_place = program in IN_PLACE_EDITORS and any(IN_PLACE.match(arg) for arg in args)
     if program in COPIERS:
-        files = [arg for arg in args if not arg.startswith("-")]
-        targets = files[1:]
+        targets = copied_to(args)
     elif program in WRITERS or in_place:
         targets = args
     else:
@@ -137,8 +205,8 @@ def touched_config(tokens: list[str], commands: list[list[str]]) -> list[str]:
 def changes(command: str) -> tuple[list[str], list[str]]:
     """Runtime packages added and config files written by a shell command, and by the commands it hands to a shell."""
     tokens = shell_tokens(command)
-    unwrapped = [list(dropwhile(wraps, words)) for words in split_commands(tokens)]
-    commands = [words for words in unwrapped if words]  # a bare `env` or `sudo -v` runs nothing
+    # A bare `env` or `sudo -v` runs nothing.
+    commands = [run for words in split_commands(tokens) if (run := unwrapped(words))]
     packages = [package for words in commands for package in installed_packages(words)]
     files = touched_config(tokens, commands)
     for words in commands:
