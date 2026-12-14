@@ -14,11 +14,12 @@ silencing them, and a full check of the whole change when Claude finishes.
   area, branches and history are not touched.
 - **Before every Write/Edit:**
   - a new suppression comment in a `.py` file is **refused** unless it names the exact rule
-    and gives a reason: `# noqa: C901 -- parser mirrors the spec grammar`. File-wide
-    suppressions (`# ruff: noqa`, `# mypy: ignore-errors`, `# pylint: skip-file`, ...) are
-    always refused. Covers `noqa` (including complexipy's), `type: ignore`, `pyright: ignore`,
-    `pyrefly: ignore`, `ty: ignore`, `pylint: disable`, `pragma: no cover` and
-    `slopcheck: allow`;
+    and gives a reason: `# noqa: C901 -- parser mirrors the spec grammar`. Suppressions for a
+    whole file, a range of lines or every rule (`# ruff: noqa`, `# ruff: disable[...]`,
+    `# mypy: ignore-errors`, `# pylint: disable=all`, `# pyright: standard`, ...) are always
+    refused. Covers `noqa` (including complexipy's), `ruff: ignore`, `type: ignore`,
+    `pyright: ignore`, `pyrefly: ignore`, `ty: ignore`, `pylint: disable`, `pragma: no cover`
+    and `slopcheck: allow`;
   - a change to lint or type-checker config (`[tool.ruff]` and similar sections of
     `pyproject.toml`, `ruff.toml`, `.plainpy.toml`, `pyrightconfig.json`, ...) or a new
     runtime dependency (`[project.dependencies]`, `requirements*.txt`) **asks you** first.

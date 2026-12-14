@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -55,6 +55,9 @@ class ToolError(Exception):
     pass
 
 
+Key = tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class Finding:
     rule: str
@@ -66,7 +69,7 @@ class Finding:
     file: str = ""
 
     @property
-    def key(self) -> tuple[str, ...]:
+    def key(self) -> Key:
         if self.value is not None:
             return (self.rule, self.file, self.scope)
         return (self.rule, self.file, self.scope, self.text)
@@ -135,19 +138,46 @@ def located(source: str, line: int) -> tuple[str, str]:
     return scope_of(line, scope_spans(source)), text
 
 
-def is_new(finding: Finding, base_counts: Counter[tuple[str, ...]], base_values: dict[tuple[str, ...], int]) -> bool:
+def values_by_key(findings: list[Finding]) -> defaultdict[Key, Counter[int]]:
+    """The values of the findings that carry one, under their keys."""
+    found: defaultdict[Key, Counter[int]] = defaultdict(Counter)
+    for finding in findings:
+        if finding.value is not None:
+            found[finding.key][finding.value] += 1
+
+    return found
+
+
+def is_new(finding: Finding, base_counts: Counter[Key], new_values: Counter[tuple[Key, int]]) -> bool:
     if finding.value is not None:
-        return finding.value > base_values.get(finding.key, -1)
+        pair = (finding.key, finding.value)
+        if new_values[pair] > 0:
+            new_values[pair] -= 1
+            return True
+
+        return False
+
     if base_counts[finding.key] > 0:
         base_counts[finding.key] -= 1
         return False
+
     return True
 
 
 def new_findings(current: list[Finding], base: list[Finding]) -> list[Finding]:
+    """The current findings that weren't at the base. Findings with a value that share a key, such as a getter and
+    a setter both over the complexity limit, can't be told apart: a value the base has too is unchanged, and the
+    rest are paired highest first, each new if it is higher than its partner or has none."""
     base_counts = Counter(f.key for f in base if f.value is None)
-    base_values = {f.key: f.value for f in base if f.value is not None}
-    return [f for f in current if is_new(f, base_counts, base_values)]
+    base_values = values_by_key(base)
+    new_values: Counter[tuple[Key, int]] = Counter()
+    for key, values in values_by_key(current).items():
+        changed = sorted((values - base_values[key]).elements(), reverse=True)
+        partners = sorted((base_values[key] - values).elements(), reverse=True)
+        rose = [value for i, value in enumerate(changed) if i >= len(partners) or value > partners[i]]
+        new_values.update((key, value) for value in rose)
+
+    return [f for f in current if is_new(f, base_counts, new_values)]
 
 
 def group_line(group: list[Finding]) -> str:
