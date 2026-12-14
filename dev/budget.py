@@ -1,33 +1,38 @@
 """Count a change in statements, the unit line budgets use.
 
-A statement is one logical line of Python: blank lines, comments and the line breaks inside a statement cost
-nothing, so the count doesn't reward packing code. Compares each changed Python file at <base> (default HEAD)
-with the working tree, untracked files included."""
+Statements are compared as Python parses them, so layout costs nothing: blank lines, comments, line breaks,
+parentheses that change no meaning, trailing commas and quote style. The count doesn't reward packing code.
+Compares each changed Python file at <base> (default HEAD) with the working tree, untracked files included."""
 
-import io
+import ast
+import copy
 import os
 import subprocess
 import sys
-import tokenize
 from collections import Counter
 from pathlib import Path
 
-SKIPPED = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER}
+BODIES = ("body", "orelse", "finalbody", "handlers", "cases")  # the fields that hold nested statements
 
 
 def statements(source: str) -> Counter[str]:
-    """Each logical line, its tokens joined by single spaces, so a reformatted statement counts as unchanged."""
-    found: Counter[str] = Counter()
-    words: list[str] = []
+    """Each statement's syntax tree without the statements nested in it, so a change to an `if` block's body
+    counts once, in the body. An `except` or `case` clause counts as a statement of its own."""
     try:
-        for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type == tokenize.NEWLINE and words:
-                found[" ".join(words)] += 1
-                words = []
-            elif token.type not in SKIPPED:
-                words.append(token.string)
-    except (tokenize.TokenError, SyntaxError):  # not valid Python: one statement per non-blank line
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):  # not valid Python: one statement per non-blank line
         return Counter(line.strip() for line in source.splitlines() if line.strip())
+
+    found: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.stmt | ast.excepthandler | ast.match_case):
+            header = copy.copy(node)
+            for field in BODIES:
+                if hasattr(header, field):
+                    setattr(header, field, [])
+
+            found[ast.dump(header)] += 1
+
     return found
 
 

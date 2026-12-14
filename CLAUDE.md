@@ -3,8 +3,8 @@
 ## Line budgets
 
 A budget for a change counts statements, not physical lines: `python3 dev/budget.py [base]` (default `HEAD`)
-compares each changed Python file with the working tree. Blank lines, comments and line breaks inside a statement
-cost nothing. Report its numbers against the budget.
+compares each changed Python file with the working tree. Layout costs nothing: blank lines, comments, line breaks,
+parentheses that change no meaning, trailing commas and quote style. Report its numbers against the budget.
 
 ## Style
 
